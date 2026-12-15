@@ -59,11 +59,19 @@ restore_users() {
 
 install_tljh() {
     if [ -z "${TLJH_ADMIN:-}" ]; then
-        echo "tljh-docker: set TLJH_ADMIN (an admin user name, or name:password) and recreate the container" >&2
+        echo "tljh-docker: set TLJH_ADMIN (admin user names, or name:password) and recreate the container" >&2
         exit 1
     fi
 
-    args=(--admin "$TLJH_ADMIN")
+    # TLJH_ADMIN holds one or more names, split by commas or spaces. The
+    # installer makes exactly these the hub's admins (users.admin), replacing
+    # the list, every time a new container installs.
+    local admins
+    read -r -a admins <<< "${TLJH_ADMIN//,/ }"
+    args=()
+    for a in "${admins[@]}"; do
+        args+=(--admin "$a")
+    done
     [ -n "${TLJH_VERSION:-}" ] && args+=(--version "$TLJH_VERSION")
     # shellcheck disable=SC2206 # TLJH_EXTRA_ARGS is meant to be split into words
     [ -n "${TLJH_EXTRA_ARGS:-}" ] && args+=(${TLJH_EXTRA_ARGS})

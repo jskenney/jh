@@ -32,7 +32,8 @@ Nothing in TLJH is changed, and the TLJH documentation applies as written.
 cp .env.example .env
 ```
 
-Edit `.env` and set `TLJH_ADMIN` to the admin user name. Then build and
+Edit `.env` and set `TLJH_ADMIN` to the admin user name (or several,
+separated by commas). Then build and
 start the container:
 
 ```bash
@@ -49,6 +50,16 @@ Open `http://<your-host>/` and log in as the admin. With the default
 authenticator, the admin's password is whatever they type at their first
 login. To set it in advance, use `TLJH_ADMIN=name:password`.
 
+**Manage admins in `.env`, not with `tljh-config`.** Every new container
+runs the TLJH installer again, and it sets the admin list to exactly
+`TLJH_ADMIN`, dropping admins added any other way. To change admins, edit
+`TLJH_ADMIN` and run `docker compose up -d`.
+
+Removing a name from `TLJH_ADMIN` is not enough to take admin rights away:
+JupyterHub keeps the user's admin flag in its database. Also open **Admin**
+in the hub, choose **Edit User** for that user and untick **Admin** (or
+delete the user there).
+
 Other users can log in once the admin adds them under **Admin** in the hub's
 control panel, as described in the TLJH docs.
 
@@ -56,7 +67,7 @@ control panel, as described in the TLJH docs.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `TLJH_ADMIN` | `admin` | First admin, as `name` or `name:password`. Read only when TLJH is installed |
+| `TLJH_ADMIN` | `admin` | The hub's admins, comma-separated, each `name` or `name:password`. Replaces the admin list whenever the container is created |
 | `TLJH_VERSION` | `latest` | TLJH version: `latest`, `1`, `1.0`, a tag, a branch or a commit |
 | `TLJH_HTTP_PORT` | `80` | Host port for HTTP |
 | `TLJH_HTTPS_PORT` | `443` | Host port for HTTPS |
@@ -143,10 +154,10 @@ docker compose up -d --build
 Before you turn it on:
 
 - **Admins need an account on that server.** Hub user names must match the
-  server's account names. If your hub admin is `admin` and the server has no
-  such account, make your own account an admin first:
-  `docker compose exec tljh tljh-config add-item users.admin <your-name>`
-  and `docker compose exec tljh tljh-config reload`.
+  server's account names, so set `TLJH_ADMIN` to admin accounts the server
+  has, for example `TLJH_ADMIN=ladmin`. Nothing needs creating inside the
+  container: TLJH makes the matching account (`jupyter-ladmin`) itself, the
+  first time that user starts a server.
 - **Users must still be allowed** in the hub, with `users.allowed` or the
   Admin page, exactly as before. The hub checks this before it contacts the
   SSH server, so passwords of other users are never sent anywhere, and stray

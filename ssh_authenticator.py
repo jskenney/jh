@@ -43,6 +43,14 @@ class SSHAuthenticator(Authenticator):
         help="Seconds to wait for the SSH server before failing the login.",
     )
 
+    def check_allowed(self, username, authentication=None):
+        # Admins may always log in. JupyterHub only adds admin_users to the
+        # allowed users when that list is not empty, so without this an
+        # empty users.allowed would lock the admins out too.
+        if username in self.admin_users:
+            return True
+        return super().check_allowed(username, authentication)
+
     async def authenticate(self, handler, data):
         # Linux user names are lowercase, and JupyterHub lowercases the name
         # it keeps, so check the same name the hub will use.

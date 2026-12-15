@@ -20,8 +20,9 @@ services:
       - "${TLJH_HTTP_PORT:-80}:80"
       - "${TLJH_HTTPS_PORT:-443}:443"
     environment:
-      # First admin: "name" (they set a password at first login) or
-      # "name:password". Read only when TLJH is first installed in a container.
+      # The hub's admins: one or more names, split by commas, each "name" or
+      # "name:password". Applied whenever the container is created, and it
+      # replaces the admin list, so manage admins here, not with tljh-config.
       TLJH_ADMIN: ${TLJH_ADMIN:-admin}
       # TLJH release: latest, 1, 1.0, a tag, branch or commit.
       TLJH_VERSION: ${TLJH_VERSION:-latest}
