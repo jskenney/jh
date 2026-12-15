@@ -21,6 +21,7 @@ Nothing in TLJH is changed, and the TLJH documentation applies as written.
 | `tljh-docker-install.service` | The first time a container boots: runs the TLJH installer |
 | `tljh-docker-packages.service` | At every boot, after the install: pip installs `requirements.txt` if it changed |
 | `requirements.txt` | Python packages for every user (pandas, numpy, scikit-learn, ...) |
+| `share/` | Files for all users, mounted read-only at `/share` |
 | `.env.example` | Settings to copy into `.env` |
 
 ## Quick start
@@ -58,6 +59,7 @@ control panel, as described in the TLJH docs.
 | `TLJH_HTTP_PORT` | `80` | Host port for HTTP |
 | `TLJH_HTTPS_PORT` | `443` | Host port for HTTPS |
 | `TLJH_DATA_DIR` | `./data` | Host folder that holds all state (see below) |
+| `TLJH_SHARE_DIR` | `./share` | Host folder of files for all users, mounted read-only at `/share` |
 | `TLJH_EXTRA_ARGS` | empty | More installer flags, such as `--plugin <pip spec>` or `--user-requirements-txt-url <url>` |
 
 `http_proxy`, `https_proxy` and `no_proxy` set on the service are passed to
@@ -89,6 +91,28 @@ so restarts stay quick. Users then restart their kernels to get new packages.
   `docker compose logs` or
   `docker compose exec tljh journalctl -u tljh-docker-packages`. Fix the file
   and rebuild; the install is tried again at every boot until it succeeds.
+
+## Shared files
+
+Anything in the `share/` folder next to `compose.yaml` (or `TLJH_SHARE_DIR`)
+appears inside the container at `/share`, and in every user's home folder as
+`share`, so it shows up in the JupyterLab file browser. Copy files in on the
+host at any time; users see them at once, with no restart.
+
+- The mount is read-only: users can open and copy the files, but not change
+  or delete them, and nor can admins with sudo. Manage the folder from the
+  host. To let admins write to it from inside, remove `read_only: true` in
+  `compose.yaml`.
+- Make files readable by everyone on the host, or users get "permission
+  denied": `chmod -R a+rX share`
+- Users can open a notebook straight from `share`, but saving it fails. They
+  should copy it into their home folder first (right-click, **Copy**, then
+  paste).
+- New users get the `share` link when their account is created. Existing
+  users get it at the next container start. A user who has their own file
+  or folder named `share` keeps it, and has no link.
+- `share/` is not ignored by git: commit its contents if they belong with
+  this repository, or point `TLJH_SHARE_DIR` elsewhere if not.
 
 ## Day-to-day use
 

@@ -5,7 +5,9 @@
 #   /etc/passwd inside the container, which is lost whenever the container is
 #   recreated (for example by "docker compose up" after a new build). Each
 #   /home/jupyter-* directory gets its account back with the same uid and gid,
-#   so file ownership holds.
+#   so file ownership holds. Every user also gets a ~/share link to /share,
+#   the read-only folder of files for everyone (new users get it from
+#   /etc/skel; this covers users who existed before).
 #
 # tljh-docker-setup install
 #   Runs the TLJH installer, the first time a container boots. On an existing
@@ -34,6 +36,17 @@ restore_users() {
         getent group "$gid" >/dev/null || groupadd --gid "$gid" "$user"
         useradd --uid "$uid" --gid "$gid" --home-dir "$home" --no-create-home "$user"
         echo "tljh-docker: restored user $user (uid $uid)"
+    done
+
+    for home in /home/jupyter-*; do
+        [ -d "$home" ] || continue
+        # Leave alone anything the user already has at ~/share.
+        if [ -e "$home/share" ] || [ -L "$home/share" ]; then
+            continue
+        fi
+        ln -s /share "$home/share"
+        chown -h "$(stat -c %u:%g "$home")" "$home/share"
+        echo "tljh-docker: linked ~/share for $(basename "$home")"
     done
 }
 

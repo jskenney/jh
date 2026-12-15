@@ -38,6 +38,10 @@ RUN find /etc/systemd/system /lib/systemd/system \
         sys-kernel-debug.mount sys-kernel-tracing.mount \
  && systemctl set-default multi-user.target
 
+# New users get ~/share, a link to the read-only /share folder that
+# compose.yaml mounts from the host.
+RUN ln -s /share /etc/skel/share
+
 # The TLJH bootstrap script, fetched at build time. The TLJH release it
 # installs is chosen at run time with TLJH_VERSION (see compose.yaml).
 ARG TLJH_BOOTSTRAP_URL=https://raw.githubusercontent.com/jupyterhub/the-littlest-jupyterhub/HEAD/bootstrap/bootstrap.py

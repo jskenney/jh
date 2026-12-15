@@ -41,4 +41,12 @@ services:
         target: /home
         bind:
           create_host_path: true
+      # Files for all users, managed on the host: TLJH_SHARE_DIR (default
+      # ./share) appears read-only at /share, and as ~/share in every home.
+      - type: bind
+        source: ${TLJH_SHARE_DIR:-./share}
+        target: /share
+        read_only: true
+        bind:
+          create_host_path: true
     restart: unless-stopped
