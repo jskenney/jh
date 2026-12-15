@@ -169,18 +169,39 @@ server cannot collect them. The log shows the pinned fingerprints:
 docker compose logs | grep fingerprints -A3
 ```
 
-Check them on the SSH server itself:
+Check them on the SSH server itself. On servers with only an RSA host key,
+as FIPS setups often have, that is:
 
 ```bash
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub
 ```
+
+(`ls /etc/ssh/ssh_host_*_key.pub` lists the server's keys of other types.)
 
 To skip trusting the first fetch, put the key in `.env` instead: the first
-two fields of `/etc/ssh/ssh_host_ed25519_key.pub` on the server.
+two fields of the `.pub` file on the server, on one line.
 
 ```bash
-TLJH_SSH_AUTH_HOST_KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...
+cut -d' ' -f1,2 /etc/ssh/ssh_host_rsa_key.pub
 ```
+
+```bash
+TLJH_SSH_AUTH_HOST_KEY=ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQ...
+```
+
+The `ssh-rsa` at the start names the key type only. The login check signs
+with SHA-2 (`rsa-sha2-256` / `rsa-sha2-512`), never the SHA-1 `ssh-rsa`
+signature that FIPS forbids.
+
+### FIPS servers
+
+Tested against an OpenSSH server limited to FIPS algorithms: an RSA host
+key only, `rsa-sha2-512,rsa-sha2-256` host key algorithms, NIST ECDH and
+SHA-2 Diffie-Hellman key exchange, AES-GCM and AES-CTR ciphers, and SHA-2
+MACs. Logins worked with the key fetched at the first start and with the key
+given in `TLJH_SSH_AUTH_HOST_KEY`. Note that this is about what the SSH
+server accepts: the hub's own SSH client (Python's asyncssh) is not a
+FIPS-validated module.
 
 If the server's key changes for a good reason, such as a reinstall, logins
 fail and the hub log says the key does not match. Update

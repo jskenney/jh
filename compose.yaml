@@ -32,7 +32,7 @@ services:
       # Empty: TLJH's own login. Read at every start.
       TLJH_SSH_AUTH_HOST: ${TLJH_SSH_AUTH_HOST:-}
       TLJH_SSH_AUTH_PORT: ${TLJH_SSH_AUTH_PORT:-22}
-      # The server's host key ("ssh-ed25519 AAAA..."). Empty: fetched and
+      # The server's host key ("ssh-rsa AAAA..."). Empty: fetched and
       # pinned at the first start.
       TLJH_SSH_AUTH_HOST_KEY: ${TLJH_SSH_AUTH_HOST_KEY:-}
     # All state lives in two folders on the host, under TLJH_DATA_DIR

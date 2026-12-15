@@ -187,7 +187,7 @@ CONF
     fi
     chmod 644 "$known"
     echo "tljh-docker: SSH host key fingerprints for login checks (compare on the server with" \
-         "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub):"
+         "ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub, or the .pub file of the type shown):"
     ssh-keygen -lf "$known" | sed 's/^/tljh-docker:   /'
 }
 
