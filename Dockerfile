@@ -16,7 +16,7 @@ ENV container=docker \
 RUN apt-get update \
  && apt-get install --yes --no-install-recommends \
         systemd systemd-sysv dbus \
-        ca-certificates curl git sudo bzip2 less nano \
+        ca-certificates curl git sudo bzip2 less nano openssh-client \
         python3 python3-venv python3-pip python3-dev \
         build-essential libssl-dev libcurl4-openssl-dev \
         software-properties-common \
@@ -50,10 +50,13 @@ RUN curl -fsSL "$TLJH_BOOTSTRAP_URL" -o /usr/local/share/tljh-bootstrap.py
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY tljh-docker-setup.sh /usr/local/sbin/tljh-docker-setup
 COPY tljh-docker-users.service tljh-docker-install.service \
-     tljh-docker-packages.service /etc/systemd/system/
+     tljh-docker-packages.service tljh-docker-auth.service /etc/systemd/system/
 RUN chmod 755 /usr/local/bin/docker-entrypoint.sh /usr/local/sbin/tljh-docker-setup \
  && systemctl enable tljh-docker-users.service tljh-docker-install.service \
-        tljh-docker-packages.service
+        tljh-docker-packages.service tljh-docker-auth.service
+
+# Optional login against an SSH server's accounts (TLJH_SSH_AUTH_HOST).
+COPY ssh_authenticator.py /usr/local/lib/tljh-docker/ssh_authenticator.py
 
 # Python packages for the users' environment. /opt/tljh is bind-mounted from
 # the host at run time, which would hide anything installed into it here, so

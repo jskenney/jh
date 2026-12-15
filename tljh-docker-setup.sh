@@ -18,6 +18,13 @@
 #   Runs at every boot, after the install. pip installs the requirements.txt
 #   baked into the image into the users' environment, but only when it differs
 #   from the one last installed there, so a plain restart costs nothing.
+#
+# tljh-docker-setup auth
+#   Runs at every boot, after the install. With TLJH_SSH_AUTH_HOST set, makes
+#   the hub check passwords against that SSH server (ssh_authenticator.py):
+#   installs asyncssh into the hub, pins the server's host key, and writes a
+#   jupyterhub_config.d file. With it unset, removes that file again. Restarts
+#   the hub only when the file changed.
 set -euo pipefail
 
 marker=/etc/tljh-docker/installed
@@ -95,9 +102,99 @@ install_packages() {
     echo "tljh-docker: requirements.txt installed"
 }
 
+configure_auth() {
+    local conf=/opt/tljh/config/jupyterhub_config.d/50-tljh-docker-ssh-auth.py
+    local known=/opt/tljh/state/ssh-auth-known-hosts
+    local hub_python=/opt/tljh/hub/bin/python
+    local host=${TLJH_SSH_AUTH_HOST:-}
+    local port=${TLJH_SSH_AUTH_PORT:-22}
+
+    if [ -z "$host" ]; then
+        if [ -e "$conf" ]; then
+            rm -f "$conf"
+            echo "tljh-docker: SSH login turned off, back to TLJH's own login"
+            systemctl try-restart jupyterhub
+        fi
+        return
+    fi
+
+    # Both end up in a Python file and on command lines: allow only what a
+    # host name, an IP address or a port can contain.
+    if ! [[ "$host" =~ ^[A-Za-z0-9._:-]+$ ]]; then
+        echo "tljh-docker: TLJH_SSH_AUTH_HOST is not a valid host name: $host" >&2
+        exit 1
+    fi
+    if ! [[ "$port" =~ ^[0-9]+$ ]]; then
+        echo "tljh-docker: TLJH_SSH_AUTH_PORT is not a number: $port" >&2
+        exit 1
+    fi
+    if [ ! -x "$hub_python" ]; then
+        echo "tljh-docker: $hub_python not found; is TLJH installed?" >&2
+        exit 1
+    fi
+
+    if ! "$hub_python" -c 'import asyncssh' 2>/dev/null; then
+        echo "tljh-docker: installing asyncssh into the hub environment"
+        "$hub_python" -m pip install --quiet 'asyncssh>=2.14,<3'
+    fi
+
+    # The name OpenSSH files the key under: "host", or "[host]:port".
+    local name=$host
+    [ "$port" = 22 ] || name="[$host]:$port"
+
+    # Write the hub config first, even if the host key step below fails, so
+    # that a problem leaves logins failing rather than open to the old login.
+    mkdir -p "$(dirname "$conf")"
+    local new
+    new=$(mktemp)
+    cat > "$new" <<CONF
+# Written by tljh-docker-setup at every boot, from TLJH_SSH_AUTH_* in .env.
+# Edits here are overwritten; change .env and recreate the container instead.
+import sys
+
+sys.path.insert(0, "/usr/local/lib/tljh-docker")
+from ssh_authenticator import SSHAuthenticator
+
+c.JupyterHub.authenticator_class = SSHAuthenticator
+c.SSHAuthenticator.server_address = "$host"
+c.SSHAuthenticator.server_port = $port
+c.SSHAuthenticator.known_hosts = "$known"
+CONF
+    if cmp -s "$new" "$conf"; then
+        rm -f "$new"
+    else
+        chmod 644 "$new"
+        mv "$new" "$conf"
+        echo "tljh-docker: SSH login turned on, checked by $host port $port"
+        systemctl try-restart jupyterhub
+    fi
+
+    if [ -n "${TLJH_SSH_AUTH_HOST_KEY:-}" ]; then
+        # A key given in .env always wins, and replaces any earlier one.
+        printf '%s %s\n' "$name" "$TLJH_SSH_AUTH_HOST_KEY" > "$known"
+    elif ! ssh-keygen -F "$name" -f "$known" >/dev/null 2>&1; then
+        # Trust on first use: fetch the key now, then keep it. From here on,
+        # a server with a different key is refused.
+        local scanned
+        scanned=$(ssh-keyscan -T 10 -p "$port" "$host" 2>/dev/null | grep -v '^#' || true)
+        if [ -z "$scanned" ]; then
+            echo "tljh-docker: could not fetch the SSH host key of $host port $port;" \
+                 "logins fail until it can be fetched (next boot) or is set in TLJH_SSH_AUTH_HOST_KEY" >&2
+            exit 1
+        fi
+        printf '%s\n' "$scanned" >> "$known"
+        echo "tljh-docker: pinned the SSH host key of $host port $port"
+    fi
+    chmod 644 "$known"
+    echo "tljh-docker: SSH host key fingerprints for login checks (compare on the server with" \
+         "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub):"
+    ssh-keygen -lf "$known" | sed 's/^/tljh-docker:   /'
+}
+
 case "${1:-}" in
     users) restore_users ;;
     install) install_tljh ;;
     packages) install_packages ;;
-    *) echo "usage: $0 users|install|packages" >&2; exit 2 ;;
+    auth) configure_auth ;;
+    *) echo "usage: $0 users|install|packages|auth" >&2; exit 2 ;;
 esac

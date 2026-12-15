@@ -28,6 +28,13 @@ services:
       # More installer flags, e.g. "--plugin tljh-repo2docker" or
       # "--user-requirements-txt-url https://.../requirements.txt".
       TLJH_EXTRA_ARGS: ${TLJH_EXTRA_ARGS:-}
+      # Log in with user names and passwords of accounts on an SSH server.
+      # Empty: TLJH's own login. Read at every start.
+      TLJH_SSH_AUTH_HOST: ${TLJH_SSH_AUTH_HOST:-}
+      TLJH_SSH_AUTH_PORT: ${TLJH_SSH_AUTH_PORT:-22}
+      # The server's host key ("ssh-ed25519 AAAA..."). Empty: fetched and
+      # pinned at the first start.
+      TLJH_SSH_AUTH_HOST_KEY: ${TLJH_SSH_AUTH_HOST_KEY:-}
     # All state lives in two folders on the host, under TLJH_DATA_DIR
     # (default ./data next to this file). Docker creates them if missing.
     volumes:

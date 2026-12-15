@@ -20,6 +20,8 @@ Nothing in TLJH is changed, and the TLJH documentation applies as written.
 | `tljh-docker-users.service` | At every boot, before JupyterHub: restores user accounts from `/home` |
 | `tljh-docker-install.service` | The first time a container boots: runs the TLJH installer |
 | `tljh-docker-packages.service` | At every boot, after the install: pip installs `requirements.txt` if it changed |
+| `tljh-docker-auth.service` | At every boot: sets up SSH logins if `TLJH_SSH_AUTH_HOST` is set |
+| `ssh_authenticator.py` | The SSH login check, for `TLJH_SSH_AUTH_HOST` |
 | `requirements.txt` | Python packages for every user (pandas, numpy, scikit-learn, ...) |
 | `share/` | Files for all users, mounted read-only at `/share` |
 | `.env.example` | Settings to copy into `.env` |
@@ -60,6 +62,9 @@ control panel, as described in the TLJH docs.
 | `TLJH_HTTPS_PORT` | `443` | Host port for HTTPS |
 | `TLJH_DATA_DIR` | `./data` | Host folder that holds all state (see below) |
 | `TLJH_SHARE_DIR` | `./share` | Host folder of files for all users, mounted read-only at `/share` |
+| `TLJH_SSH_AUTH_HOST` | empty | SSH server whose accounts users log in with (see below). Empty: TLJH's own login |
+| `TLJH_SSH_AUTH_PORT` | `22` | Port of that SSH server |
+| `TLJH_SSH_AUTH_HOST_KEY` | empty | That server's host key. Empty: fetched at first start and pinned |
 | `TLJH_EXTRA_ARGS` | empty | More installer flags, such as `--plugin <pip spec>` or `--user-requirements-txt-url <url>` |
 
 `http_proxy`, `https_proxy` and `no_proxy` set on the service are passed to
@@ -113,6 +118,88 @@ host at any time; users see them at once, with no restart.
   or folder named `share` keeps it, and has no link.
 - Git ignores the contents of `share/`, so they stay on the host and out of
   this repository. Back them up with the `data/` folder.
+
+## Logging in with SSH accounts
+
+Users can log in with the user name and password of their account on another
+Linux server that runs SSH. The hub opens an SSH connection to that server
+with what they typed, and lets them in if the server accepts it. No command
+runs there. Passwords stay on that server: changing or locking an account
+there takes effect at the user's next hub login.
+
+Set the server in `.env`:
+
+```bash
+TLJH_SSH_AUTH_HOST=ssh.example.com
+TLJH_SSH_AUTH_PORT=22
+```
+
+Then recreate the container:
+
+```bash
+docker compose up -d --build
+```
+
+Before you turn it on:
+
+- **Admins need an account on that server.** Hub user names must match the
+  server's account names. If your hub admin is `admin` and the server has no
+  such account, make your own account an admin first:
+  `docker compose exec tljh tljh-config add-item users.admin <your-name>`
+  and `docker compose exec tljh tljh-config reload`.
+- **Users must still be allowed** in the hub, with `users.allowed` or the
+  Admin page, exactly as before. The hub checks this before it contacts the
+  SSH server, so passwords of other users are never sent anywhere, and stray
+  login attempts cannot get the hub blocked there (by fail2ban, say).
+- **The server must accept password logins** for these users
+  (`PasswordAuthentication` or `KbdInteractiveAuthentication` in its
+  `sshd_config`), from the Docker host's address. Its `AllowUsers` /
+  `AllowGroups` rules apply too.
+- **User names change** if the hub names differ from the SSH names: a new
+  name gets a new, empty home folder.
+
+### The server's host key
+
+At the first start, the hub fetches the SSH server's host key and keeps it
+in `data/opt-tljh/state/ssh-auth-known-hosts`. From then on it refuses to
+send passwords to a server with a different key, so a machine posing as the
+server cannot collect them. The log shows the pinned fingerprints:
+
+```bash
+docker compose logs | grep fingerprints -A3
+```
+
+Check them on the SSH server itself:
+
+```bash
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+To skip trusting the first fetch, put the key in `.env` instead: the first
+two fields of `/etc/ssh/ssh_host_ed25519_key.pub` on the server.
+
+```bash
+TLJH_SSH_AUTH_HOST_KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...
+```
+
+If the server's key changes for a good reason, such as a reinstall, logins
+fail and the hub log says the key does not match. Update
+`TLJH_SSH_AUTH_HOST_KEY`, or delete `data/opt-tljh/state/ssh-auth-known-hosts`
+to fetch the new key, then run `docker compose up -d --force-recreate`.
+
+### Login problems
+
+Failed logins are in the hub log, with the reason: wrong password, not on the
+allowed list, host key mismatch, or server unreachable. A server that does
+not answer fails the login after 15 seconds; other users are not held up.
+
+```bash
+docker compose exec tljh journalctl -u jupyterhub | grep -i login
+```
+
+To go back to TLJH's own login, empty `TLJH_SSH_AUTH_HOST` and run
+`docker compose up -d`. Users who set a TLJH password before keep it. Users
+who never did set one at their next login, as on a new hub.
 
 ## Day-to-day use
 
