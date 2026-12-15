@@ -1,0 +1,19 @@
+[Unit]
+Description=Install TLJH, once per container
+Wants=network-online.target
+After=network-online.target tljh-docker-users.service
+ConditionPathExists=!/etc/tljh-docker/installed
+# Not ordered before jupyterhub.service: the installer starts JupyterHub
+# itself and waits for it, which would deadlock.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/tljh-docker/env
+ExecStart=/usr/local/sbin/tljh-docker-setup install
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

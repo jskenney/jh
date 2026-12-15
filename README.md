@@ -1,0 +1,172 @@
+# The Littlest JupyterHub in Docker Compose
+
+This folder runs [The Littlest JupyterHub](https://tljh.jupyter.org) (TLJH)
+in one Docker container, managed with Docker Compose.
+
+TLJH is built for a whole Ubuntu machine run by systemd. It installs
+JupyterHub and Traefik as systemd services and runs each user's server as a
+systemd unit, with a Unix account per user. So this container boots systemd
+as PID 1. On first start, a one-shot service runs the official TLJH installer.
+Nothing in TLJH is changed, and the TLJH documentation applies as written.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `Dockerfile` | Ubuntu 24.04 with systemd, and the TLJH bootstrap script fetched at build time |
+| `compose.yaml` | The service, its ports, settings and volumes |
+| `docker-entrypoint.sh` | Passes `TLJH_*` and proxy settings to systemd, then boots it |
+| `tljh-docker-setup.sh` | The two jobs below |
+| `tljh-docker-users.service` | At every boot, before JupyterHub: restores user accounts from `/home` |
+| `tljh-docker-install.service` | The first time a container boots: runs the TLJH installer |
+| `.env.example` | Settings to copy into `.env` |
+
+## Quick start
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set `TLJH_ADMIN` to the admin user name. Then build and
+start the container:
+
+```bash
+docker compose up -d --build
+```
+
+Watch the install, which takes a few minutes the first time:
+
+```bash
+docker compose logs -f
+```
+
+Open `http://<your-host>/` and log in as the admin. With the default
+authenticator, the admin's password is whatever they type at their first
+login. To set it in advance, use `TLJH_ADMIN=name:password`.
+
+Other users can log in once the admin adds them under **Admin** in the hub's
+control panel, as described in the TLJH docs.
+
+## Settings (`.env`)
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TLJH_ADMIN` | `admin` | First admin, as `name` or `name:password`. Read only when TLJH is installed |
+| `TLJH_VERSION` | `latest` | TLJH version: `latest`, `1`, `1.0`, a tag, a branch or a commit |
+| `TLJH_HTTP_PORT` | `80` | Host port for HTTP |
+| `TLJH_HTTPS_PORT` | `443` | Host port for HTTPS |
+| `TLJH_EXTRA_ARGS` | empty | More installer flags, such as `--plugin <pip spec>` or `--user-requirements-txt-url <url>` |
+
+`http_proxy`, `https_proxy` and `no_proxy` set on the service are passed to
+the installer, for hosts behind a proxy.
+
+## Day-to-day use
+
+Run TLJH's own commands inside the container:
+
+```bash
+docker compose exec tljh tljh-config show
+```
+
+```bash
+docker compose exec tljh tljh-config set auth.type nativeauthenticator.NativeAuthenticator
+```
+
+```bash
+docker compose exec tljh tljh-config reload
+```
+
+Follow the hub's log:
+
+```bash
+docker compose exec tljh journalctl -u jupyterhub -f
+```
+
+Open a root shell:
+
+```bash
+docker compose exec tljh bash
+```
+
+To install packages for all users, admins can use the terminal in JupyterLab
+(`sudo -E pip install ...` / `sudo -E conda install ...`), as in the TLJH
+docs. These go into `/opt/tljh/user`, which is kept on a volume.
+
+### HTTPS
+
+Point a DNS name at the host. Keep host ports 80 and 443 mapped to the
+container. Then:
+
+```bash
+docker compose exec tljh tljh-config set https.enabled true
+```
+
+```bash
+docker compose exec tljh tljh-config set https.letsencrypt.email you@example.com
+```
+
+```bash
+docker compose exec tljh tljh-config add-item https.letsencrypt.domains hub.example.com
+```
+
+```bash
+docker compose exec tljh tljh-config reload proxy
+```
+
+If another reverse proxy already handles TLS in front of this container,
+leave HTTPS off and forward plain HTTP to the container's port 80.
+
+## What is kept
+
+Two named volumes hold all state:
+
+- `tljh-opt` → `/opt/tljh`: the hub environment, the users' conda
+  environment, `config.yaml`, the hub database and the user passwords.
+- `tljh-home` → `/home`: every user's home directory.
+
+User accounts (`/etc/passwd`) live in the container itself. When the
+container is recreated, for example after `docker compose up --build`, the
+setup service gives each `/home/jupyter-*` directory its account back, with
+the same uid and gid. It also runs the TLJH installer again, which upgrades
+the existing install in place and puts back its systemd units, groups and
+sudo rules. A plain `docker compose restart` does none of this, because
+nothing was lost.
+
+Back up both volumes to back up the hub.
+
+## Requirements and limits
+
+- The image adds `python3-dev`, which TLJH's installer leaves out. Without
+  it, the install fails on Ubuntu 24.04 when pip has to build `pycurl` from
+  source.
+
+- A Linux Docker host with Docker Compose v2. Tested with cgroup v1. Should
+  also work with cgroup v2, which recent distributions use by default.
+- The container runs with `privileged: true`, because systemd and TLJH's
+  per-user resource limits need to manage cgroups. Run it only on a host
+  where you are comfortable with that. Users with admin rights in TLJH get
+  `sudo` inside the container, and a privileged container gives little
+  protection from root inside it.
+- Docker Desktop on macOS and Windows may not run systemd containers well.
+  A Linux VM or server is the supported target.
+- TLJH's own limits apply: it is meant for up to about 100 users on one
+  machine.
+
+## Updating TLJH
+
+Pick a version in `.env`, then recreate the container:
+
+```bash
+docker compose up -d --build --force-recreate
+```
+
+The installer runs again in the new container and upgrades `/opt/tljh` in
+place.
+
+## Removing everything
+
+This deletes all users, their files and the hub's state:
+
+```bash
+docker compose down -v
+```

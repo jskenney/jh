@@ -1,0 +1,38 @@
+services:
+  tljh:
+    build:
+      context: .
+    image: tljh-docker
+    hostname: tljh
+    # systemd needs to run as PID 1 and manage cgroups, and TLJH runs each
+    # user's server as a systemd unit, so the container must be privileged.
+    privileged: true
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    # A terminal for systemd's console, so boot and install progress show in
+    # "docker compose logs".
+    tty: true
+    stop_signal: SIGRTMIN+3
+    stop_grace_period: 30s
+    ports:
+      - "${TLJH_HTTP_PORT:-80}:80"
+      - "${TLJH_HTTPS_PORT:-443}:443"
+    environment:
+      # First admin: "name" (they set a password at first login) or
+      # "name:password". Read only when TLJH is first installed in a container.
+      TLJH_ADMIN: ${TLJH_ADMIN:-admin}
+      # TLJH release: latest, 1, 1.0, a tag, branch or commit.
+      TLJH_VERSION: ${TLJH_VERSION:-latest}
+      # More installer flags, e.g. "--plugin tljh-repo2docker" or
+      # "--user-requirements-txt-url https://.../requirements.txt".
+      TLJH_EXTRA_ARGS: ${TLJH_EXTRA_ARGS:-}
+    volumes:
+      - tljh-opt:/opt/tljh
+      - tljh-home:/home
+    restart: unless-stopped
+
+volumes:
+  tljh-opt:
+  tljh-home:

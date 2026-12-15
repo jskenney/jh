@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore TLJH user accounts from /home
+Before=jupyterhub.service traefik.service tljh-docker-install.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/tljh-docker-setup users
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
