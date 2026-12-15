@@ -49,9 +49,9 @@ COPY tljh-docker-users.service tljh-docker-install.service /etc/systemd/system/
 RUN chmod 755 /usr/local/bin/docker-entrypoint.sh /usr/local/sbin/tljh-docker-setup \
  && systemctl enable tljh-docker-users.service tljh-docker-install.service
 
-# /opt/tljh: the hub, the users' conda environment, config and hub state.
-# /home: the users' home directories.
-VOLUME ["/opt/tljh", "/home"]
+# State lives in /opt/tljh (hub, users' conda environment, config, hub
+# database) and /home (users' homes). compose.yaml bind-mounts both from the
+# host; there is deliberately no VOLUME here, so no anonymous volumes appear.
 
 EXPOSE 80 443
 

@@ -28,11 +28,17 @@ services:
       # More installer flags, e.g. "--plugin tljh-repo2docker" or
       # "--user-requirements-txt-url https://.../requirements.txt".
       TLJH_EXTRA_ARGS: ${TLJH_EXTRA_ARGS:-}
+    # All state lives in two folders on the host, under TLJH_DATA_DIR
+    # (default ./data next to this file). Docker creates them if missing.
     volumes:
-      - tljh-opt:/opt/tljh
-      - tljh-home:/home
+      - type: bind
+        source: ${TLJH_DATA_DIR:-./data}/opt-tljh
+        target: /opt/tljh
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${TLJH_DATA_DIR:-./data}/home
+        target: /home
+        bind:
+          create_host_path: true
     restart: unless-stopped
-
-volumes:
-  tljh-opt:
-  tljh-home:

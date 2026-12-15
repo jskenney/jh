@@ -14,7 +14,7 @@ Nothing in TLJH is changed, and the TLJH documentation applies as written.
 | File | Purpose |
 | --- | --- |
 | `Dockerfile` | Ubuntu 24.04 with systemd, and the TLJH bootstrap script fetched at build time |
-| `compose.yaml` | The service, its ports, settings and volumes |
+| `compose.yaml` | The service, its ports, settings and bind mounts |
 | `docker-entrypoint.sh` | Passes `TLJH_*` and proxy settings to systemd, then boots it |
 | `tljh-docker-setup.sh` | The two jobs below |
 | `tljh-docker-users.service` | At every boot, before JupyterHub: restores user accounts from `/home` |
@@ -55,6 +55,7 @@ control panel, as described in the TLJH docs.
 | `TLJH_VERSION` | `latest` | TLJH version: `latest`, `1`, `1.0`, a tag, a branch or a commit |
 | `TLJH_HTTP_PORT` | `80` | Host port for HTTP |
 | `TLJH_HTTPS_PORT` | `443` | Host port for HTTPS |
+| `TLJH_DATA_DIR` | `./data` | Host folder that holds all state (see below) |
 | `TLJH_EXTRA_ARGS` | empty | More installer flags, such as `--plugin <pip spec>` or `--user-requirements-txt-url <url>` |
 
 `http_proxy`, `https_proxy` and `no_proxy` set on the service are passed to
@@ -90,7 +91,7 @@ docker compose exec tljh bash
 
 To install packages for all users, admins can use the terminal in JupyterLab
 (`sudo -E pip install ...` / `sudo -E conda install ...`), as in the TLJH
-docs. These go into `/opt/tljh/user`, which is kept on a volume.
+docs. These go into `/opt/tljh/user`, which is kept on the host.
 
 ### HTTPS
 
@@ -118,11 +119,17 @@ leave HTTPS off and forward plain HTTP to the container's port 80.
 
 ## What is kept
 
-Two named volumes hold all state:
+All state is in two ordinary folders on the host, bind-mounted into the
+container. Docker uses no volumes:
 
-- `tljh-opt` → `/opt/tljh`: the hub environment, the users' conda
-  environment, `config.yaml`, the hub database and the user passwords.
-- `tljh-home` → `/home`: every user's home directory.
+- `$TLJH_DATA_DIR/opt-tljh` → `/opt/tljh`: the hub environment, the users'
+  conda environment, `config.yaml`, the hub database and the user passwords.
+- `$TLJH_DATA_DIR/home` → `/home`: every user's home directory.
+
+`TLJH_DATA_DIR` defaults to `./data`, next to `compose.yaml`; it can be any
+absolute path. Docker creates the folders, owned by root, on first start.
+Files in `home/` belong to the users' uids inside the container (1001 and
+up), which on the host may show as other users' names or as bare numbers.
 
 User accounts (`/etc/passwd`) live in the container itself. When the
 container is recreated, for example after `docker compose up --build`, the
@@ -132,14 +139,26 @@ the existing install in place and puts back its systemd units, groups and
 sudo rules. A plain `docker compose restart` does none of this, because
 nothing was lost.
 
-Back up both volumes to back up the hub.
+To back up the hub, stop it and copy the data folder, keeping owners and
+permissions:
+
+```bash
+docker compose stop
+```
+
+```bash
+sudo tar -czpf tljh-backup.tar.gz -C data .
+```
+
+```bash
+docker compose start
+```
 
 ## Requirements and limits
 
 - The image adds `python3-dev`, which TLJH's installer leaves out. Without
   it, the install fails on Ubuntu 24.04 when pip has to build `pycurl` from
   source.
-
 - A Linux Docker host with Docker Compose v2. Tested with cgroup v1. Should
   also work with cgroup v2, which recent distributions use by default.
 - The container runs with `privileged: true`, because systemd and TLJH's
@@ -165,8 +184,15 @@ place.
 
 ## Removing everything
 
-This deletes all users, their files and the hub's state:
+Remove the container:
 
 ```bash
-docker compose down -v
+docker compose down
+```
+
+Then delete the data folder. This deletes all users, their files and the
+hub's state:
+
+```bash
+sudo rm -rf data
 ```
