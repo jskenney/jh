@@ -1,0 +1,36 @@
+# Python packages for every user's environment (/opt/tljh/user).
+#
+# This file is copied into the image by "docker compose build". When the
+# container starts and the file differs from what was last installed, the
+# packages are installed with pip. After editing it, run:
+#
+#   docker compose up -d --build
+#
+# Users then restart their kernels to pick up new packages. Removing a line
+# does not uninstall the package. Pin versions (pandas==2.3.*) if you need
+# a stable set; unpinned lines take the newest release at install time.
+
+# Data and numerics
+numpy
+pandas
+scipy
+statsmodels
+sympy
+
+# Plotting
+matplotlib
+seaborn
+plotly
+
+# Machine learning
+scikit-learn
+
+# Files and the web
+openpyxl
+pyarrow
+requests
+beautifulsoup4
+
+# Notebook extras
+ipywidgets
+nbgitpuller

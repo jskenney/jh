@@ -19,6 +19,8 @@ Nothing in TLJH is changed, and the TLJH documentation applies as written.
 | `tljh-docker-setup.sh` | The two jobs below |
 | `tljh-docker-users.service` | At every boot, before JupyterHub: restores user accounts from `/home` |
 | `tljh-docker-install.service` | The first time a container boots: runs the TLJH installer |
+| `tljh-docker-packages.service` | At every boot, after the install: pip installs `requirements.txt` if it changed |
+| `requirements.txt` | Python packages for every user (pandas, numpy, scikit-learn, ...) |
 | `.env.example` | Settings to copy into `.env` |
 
 ## Quick start
@@ -61,6 +63,33 @@ control panel, as described in the TLJH docs.
 `http_proxy`, `https_proxy` and `no_proxy` set on the service are passed to
 the installer, for hosts behind a proxy.
 
+## Python packages
+
+`requirements.txt` lists the packages every user gets: numpy, pandas,
+scipy, matplotlib, seaborn, scikit-learn and more. Edit it, then rebuild:
+
+```bash
+docker compose up -d --build
+```
+
+The build copies the file into the image. It can't install the packages
+then, because `/opt/tljh` is mounted from the host when the container
+starts. Instead, at every boot `tljh-docker-packages.service` compares the
+file with the one last installed. If it changed, the service pip installs it
+into the users' environment (`/opt/tljh/user`). Otherwise it does nothing,
+so restarts stay quick. Users then restart their kernels to get new packages.
+
+- The first install of the default list takes a minute or two, after TLJH
+  itself installs.
+- Removing a line does not uninstall the package. To remove one:
+  `docker compose exec tljh /opt/tljh/user/bin/pip uninstall <name>`
+- Unpinned packages take the newest release when the file changes. Pin
+  versions (`pandas==2.3.*`) for a stable set.
+- If a package fails to install, the hub keeps running, and the error is in
+  `docker compose logs` or
+  `docker compose exec tljh journalctl -u tljh-docker-packages`. Fix the file
+  and rebuild; the install is tried again at every boot until it succeeds.
+
 ## Day-to-day use
 
 Run TLJH's own commands inside the container:
@@ -89,9 +118,12 @@ Open a root shell:
 docker compose exec tljh bash
 ```
 
-To install packages for all users, admins can use the terminal in JupyterLab
-(`sudo -E pip install ...` / `sudo -E conda install ...`), as in the TLJH
-docs. These go into `/opt/tljh/user`, which is kept on the host.
+For a quick one-off install, without a rebuild, admins can also use the
+terminal in JupyterLab (`sudo -E pip install ...` /
+`sudo -E conda install ...`), as in the TLJH docs, or run
+`docker compose exec tljh /opt/tljh/user/bin/pip install <name>` on the
+host. These go into `/opt/tljh/user`, which is kept on the host. Add them to
+`requirements.txt` too, to keep a record of them.
 
 ### HTTPS
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # tljh-docker-setup users
 #   Runs at every boot, before JupyterHub. Recreates the TLJH user accounts.
-#   Users' homes live on the /home volume, but their accounts live in
+#   Users' homes live in a host folder mounted on /home, but their accounts live in
 #   /etc/passwd inside the container, which is lost whenever the container is
 #   recreated (for example by "docker compose up" after a new build). Each
 #   /home/jupyter-* directory gets its account back with the same uid and gid,
@@ -9,11 +9,20 @@
 #
 # tljh-docker-setup install
 #   Runs the TLJH installer, the first time a container boots. On an existing
-#   /opt/tljh volume the installer upgrades in place and puts back what lives
+#   /opt/tljh the installer upgrades in place and puts back what lives
 #   outside the volumes: systemd units, sudoers rules, groups.
+#
+# tljh-docker-setup packages
+#   Runs at every boot, after the install. pip installs the requirements.txt
+#   baked into the image into the users' environment, but only when it differs
+#   from the one last installed there, so a plain restart costs nothing.
 set -euo pipefail
 
 marker=/etc/tljh-docker/installed
+requirements=/etc/tljh-docker/requirements.txt
+user_pip=/opt/tljh/user/bin/pip
+# Kept in /opt/tljh, so it survives the container being recreated.
+installed_requirements=/opt/tljh/state/tljh-docker-requirements.txt
 
 restore_users() {
     for home in /home/jupyter-*; do
@@ -53,8 +62,29 @@ install_tljh() {
     echo "tljh-docker: TLJH is installed and running"
 }
 
+install_packages() {
+    if ! grep -qvE '^[[:space:]]*(#|$)' "$requirements" 2>/dev/null; then
+        echo "tljh-docker: requirements.txt lists no packages"
+        return
+    fi
+    if cmp -s "$requirements" "$installed_requirements"; then
+        echo "tljh-docker: requirements.txt unchanged, nothing to install"
+        return
+    fi
+    if [ ! -x "$user_pip" ]; then
+        echo "tljh-docker: $user_pip not found; is TLJH installed?" >&2
+        exit 1
+    fi
+
+    echo "tljh-docker: installing requirements.txt into the user environment"
+    "$user_pip" install --requirement "$requirements"
+    cp "$requirements" "$installed_requirements"
+    echo "tljh-docker: requirements.txt installed"
+}
+
 case "${1:-}" in
     users) restore_users ;;
     install) install_tljh ;;
-    *) echo "usage: $0 users|install" >&2; exit 2 ;;
+    packages) install_packages ;;
+    *) echo "usage: $0 users|install|packages" >&2; exit 2 ;;
 esac

@@ -45,9 +45,17 @@ RUN curl -fsSL "$TLJH_BOOTSTRAP_URL" -o /usr/local/share/tljh-bootstrap.py
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY tljh-docker-setup.sh /usr/local/sbin/tljh-docker-setup
-COPY tljh-docker-users.service tljh-docker-install.service /etc/systemd/system/
+COPY tljh-docker-users.service tljh-docker-install.service \
+     tljh-docker-packages.service /etc/systemd/system/
 RUN chmod 755 /usr/local/bin/docker-entrypoint.sh /usr/local/sbin/tljh-docker-setup \
- && systemctl enable tljh-docker-users.service tljh-docker-install.service
+ && systemctl enable tljh-docker-users.service tljh-docker-install.service \
+        tljh-docker-packages.service
+
+# Python packages for the users' environment. /opt/tljh is bind-mounted from
+# the host at run time, which would hide anything installed into it here, so
+# the file is only copied in now; tljh-docker-packages.service pip installs
+# it at boot whenever it has changed. Last, so editing it rebuilds quickly.
+COPY requirements.txt /etc/tljh-docker/requirements.txt
 
 # State lives in /opt/tljh (hub, users' conda environment, config, hub
 # database) and /home (users' homes). compose.yaml bind-mounts both from the

@@ -1,0 +1,19 @@
+[Unit]
+Description=Install requirements.txt into the TLJH user environment
+Wants=network-online.target
+After=network-online.target tljh-docker-install.service
+# Not ordered before jupyterhub.service: on a first boot the installer starts
+# JupyterHub itself, and that would deadlock. Users restart their kernels to
+# see new packages.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/tljh-docker/env
+ExecStart=/usr/local/sbin/tljh-docker-setup packages
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target
