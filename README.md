@@ -111,8 +111,8 @@ host at any time; users see them at once, with no restart.
 - New users get the `share` link when their account is created. Existing
   users get it at the next container start. A user who has their own file
   or folder named `share` keeps it, and has no link.
-- `share/` is not ignored by git: commit its contents if they belong with
-  this repository, or point `TLJH_SHARE_DIR` elsewhere if not.
+- Git ignores the contents of `share/`, so they stay on the host and out of
+  this repository. Back them up with the `data/` folder.
 
 ## Day-to-day use
 
