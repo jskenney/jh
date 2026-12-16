@@ -61,8 +61,65 @@ JupyterHub keeps the user's admin flag in its database. Also open **Admin**
 in the hub, choose **Edit User** for that user and untick **Admin** (or
 delete the user there).
 
-Other users can log in once the admin adds them under **Admin** in the hub's
-control panel, as described in the TLJH docs.
+Other users can log in once they are added: see [Adding users](#adding-users).
+
+## Adding users
+
+Who needs adding depends on the kind of site (see
+[Logging in with SSH accounts](#logging-in-with-ssh-accounts)):
+
+- **Admins**: no. They come from `TLJH_ADMIN` in `.env`.
+- **Local-only users on a mixed site**: no. They come from
+  `TLJH_LOCAL_USERS` in `.env`.
+- **Everyone else**: yes, on every kind of site. On SSH and mixed sites,
+  having an SSH account is not enough, and the hub user name must match the
+  SSH account name. On local sites, users set their own password at their
+  first login.
+
+Users added either way below are kept through restarts and rebuilds.
+
+**From the command line**, in this folder on the Docker host:
+
+```bash
+docker compose exec tljh tljh-config add-item users.allowed jsmith
+```
+
+```bash
+docker compose exec tljh tljh-config reload
+```
+
+Several at once, with a single reload at the end:
+
+```bash
+for u in jsmith adoe bwong; do docker compose exec -T tljh tljh-config add-item users.allowed "$u"; done
+```
+
+```bash
+docker compose exec tljh tljh-config reload
+```
+
+**In the browser**: as an admin, open **File → Hub Control Panel → Admin →
+Add Users**, enter the names one per line and click **Add Users**. This
+takes effect at once, with no reload. Users added this way are kept in the
+hub's database, so `tljh-config show` does not list them.
+
+Other user commands, each followed by
+`docker compose exec tljh tljh-config reload`:
+
+| To | Run |
+| --- | --- |
+| See the allowed and blocked lists | `docker compose exec tljh tljh-config show` |
+| Remove someone from the allowed list | `docker compose exec tljh tljh-config remove-item users.allowed jsmith` |
+| Block someone | `docker compose exec tljh tljh-config add-item users.banned jsmith` |
+| Unblock someone | `docker compose exec tljh tljh-config remove-item users.banned jsmith` |
+
+Removing someone from the allowed list stops new logins, but not a session
+they already have open, and does not remove a user added in the Admin page:
+delete them there (their files stay in `data/home`). Blocking stops new
+logins in both cases.
+
+A user's Linux account and home folder (`data/home/jupyter-<name>`) are
+made the first time they start a server, not when they are added.
 
 ## Settings (`.env`)
 
@@ -173,7 +230,7 @@ Before you turn it on:
   container: TLJH makes the matching account (`jupyter-ladmin`) itself, the
   first time that user starts a server.
 - **Users must still be allowed** in the hub, with `users.allowed` or the
-  Admin page, exactly as before. The hub checks this before it contacts the
+  Admin page, exactly as before (see [Adding users](#adding-users)). The hub checks this before it contacts the
   SSH server, so passwords of other users are never sent anywhere, and stray
   login attempts cannot get the hub blocked there (by fail2ban, say).
 - **The server must accept password logins** for these users
