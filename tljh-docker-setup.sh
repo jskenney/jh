@@ -24,7 +24,9 @@
 #   the hub check passwords against that SSH server (ssh_authenticator.py):
 #   installs asyncssh into the hub, pins the server's host key, and writes a
 #   jupyterhub_config.d file. With it unset, removes that file again. Restarts
-#   the hub only when the file changed.
+#   the hub only when the file changed. TLJH_LOCAL_USERS names users who log in
+#   with a hub password instead; "name:password" sets a first password for a
+#   local user who has none yet.
 #
 # tljh-docker-setup tls
 #   Runs at every boot, after the install. With TLJH_TLS set, turns on TLJH's
@@ -130,6 +132,10 @@ configure_auth() {
     local port=${TLJH_SSH_AUTH_PORT:-22}
 
     if [ -z "$host" ]; then
+        if [ -n "${TLJH_LOCAL_USERS:-}" ]; then
+            echo "tljh-docker: TLJH_LOCAL_USERS has no effect without TLJH_SSH_AUTH_HOST:" \
+                 "every user logs in with a hub password already"
+        fi
         if [ -e "$conf" ]; then
             rm -f "$conf"
             echo "tljh-docker: SSH login turned off, back to TLJH's own login"
@@ -152,6 +158,30 @@ configure_auth() {
         echo "tljh-docker: $hub_python not found; is TLJH installed?" >&2
         exit 1
     fi
+
+    # TLJH_LOCAL_USERS: "name" or "name:password", separated by commas.
+    local entry name password local_names="" initial=""
+    local -a entries
+    IFS=, read -r -a entries <<< "${TLJH_LOCAL_USERS:-}"
+    for entry in "${entries[@]}"; do
+        entry=$(printf '%s' "$entry" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        [ -n "$entry" ] || continue
+        name=${entry%%:*}
+        name=${name,,}
+        if ! [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+            echo "tljh-docker: TLJH_LOCAL_USERS: not a valid user name: $name" >&2
+            exit 1
+        fi
+        local_names+="${local_names:+, }\"$name\""
+        if [[ "$entry" == *:* ]]; then
+            password=${entry#*:}
+            if [ "${#password}" -lt 7 ]; then
+                echo "tljh-docker: TLJH_LOCAL_USERS: the password for $name needs 7 or more characters" >&2
+                exit 1
+            fi
+            initial+="$name:$password"$'\n'
+        fi
+    done
 
     if ! "$hub_python" -c 'import asyncssh' 2>/dev/null; then
         echo "tljh-docker: installing asyncssh into the hub environment"
@@ -179,6 +209,13 @@ c.JupyterHub.authenticator_class = SSHAuthenticator
 c.SSHAuthenticator.server_address = "$host"
 c.SSHAuthenticator.server_port = $port
 c.SSHAuthenticator.known_hosts = "$known"
+c.SSHAuthenticator.local_users = set([$local_names])
+# TLJH sets these differently for its own login, and those settings would
+# carry over to this subclass of it: only allowed users, admins and local
+# users may log in, and a local user needs no account made in advance.
+c.SSHAuthenticator.allow_all = False
+c.SSHAuthenticator.create_users = True
+c.SSHAuthenticator.dbm_path = "/opt/tljh/state/passwords.dbm"
 CONF
     if cmp -s "$new" "$conf"; then
         rm -f "$new"
@@ -186,7 +223,29 @@ CONF
         chmod 644 "$new"
         mv "$new" "$conf"
         echo "tljh-docker: SSH login turned on, checked by $host port $port"
+        if [ -n "$local_names" ]; then
+            echo "tljh-docker: local users, with hub passwords: ${local_names//\"/}"
+        fi
         systemctl try-restart jupyterhub
+    fi
+
+    if [ -n "$initial" ]; then
+        # First passwords, only for local users who have none yet: a password
+        # a user changed later is never put back. Passed in the environment,
+        # not on a command line that other processes could read.
+        TLJH_DOCKER_INITIAL=$initial "$hub_python" - <<'PY'
+import dbm
+import os
+
+import bcrypt
+
+with dbm.open("/opt/tljh/state/passwords.dbm", "c", 0o600) as db:
+    for line in os.environ["TLJH_DOCKER_INITIAL"].splitlines():
+        name, password = line.split(":", 1)
+        if name.encode() not in db:
+            db[name] = bcrypt.hashpw(password.encode(), bcrypt.gensalt())
+            print(f"tljh-docker: set the first password of local user {name}")
+PY
     fi
 
     if [ -n "${TLJH_SSH_AUTH_HOST_KEY:-}" ]; then

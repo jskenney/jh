@@ -3,6 +3,12 @@ Log in to JupyterHub with a user name and password that an SSH server
 accepts. Built into the image by tljh-docker; turned on with
 TLJH_SSH_AUTH_HOST in .env (see README.md, "Logging in with SSH accounts").
 
+Users named in local_users (TLJH_LOCAL_USERS) are the exception: they log in
+with a password kept by the hub, exactly as with TLJH's own login
+(FirstUseAuthenticator, which this class extends). Each name is checked one
+way only: a local user's password is never sent to the SSH server, and an
+SSH user can never log in with a hub password.
+
 The hub opens an SSH connection to the server as the user, with the
 password they typed, and closes it straight after authentication: no
 command or shell runs on the server. Compared with the old
@@ -22,12 +28,12 @@ jupyterhub-sshauthenticator, this one:
 import asyncio
 
 import asyncssh
-from jupyterhub.auth import Authenticator
+from firstuseauthenticator import FirstUseAuthenticator
 from jupyterhub.utils import maybe_future
-from traitlets import Float, Integer, Unicode
+from traitlets import Bool, Float, Integer, Set, Unicode, default
 
 
-class SSHAuthenticator(Authenticator):
+class SSHAuthenticator(FirstUseAuthenticator):
     server_address = Unicode(
         config=True,
         help="Host name or IP address of the SSH server that checks passwords.",
@@ -42,14 +48,38 @@ class SSHAuthenticator(Authenticator):
         config=True,
         help="Seconds to wait for the SSH server before failing the login.",
     )
+    local_users = Set(
+        Unicode(),
+        config=True,
+        help="Users who log in with a hub password instead of the SSH server.",
+    )
+
+    # FirstUseAuthenticator lets everyone in when the allowed list is empty,
+    # and TLJH turns that on for it. Here only allowed users, admins and
+    # local users may log in, so having an SSH account is never enough.
+    allow_all = Bool(False, config=True)
+
+    @default("allow_all")
+    def _allow_all_default(self):
+        return False
 
     def check_allowed(self, username, authentication=None):
         # Admins may always log in. JupyterHub only adds admin_users to the
         # allowed users when that list is not empty, so without this an
         # empty users.allowed would lock the admins out too.
-        if username in self.admin_users:
+        if username in self.admin_users or username in self.local_users:
             return True
         return super().check_allowed(username, authentication)
+
+    def reset_password(self, username, new_password):
+        # The hub's change-password page: only for local users. Without this,
+        # SSH users could store a hub password that is never used.
+        if username not in self.local_users:
+            return (
+                "Your password is the one on the SSH server, "
+                f"{self.server_address}: change it there."
+            )
+        return super().reset_password(username, new_password)
 
     async def authenticate(self, handler, data):
         # Linux user names are lowercase, and JupyterHub lowercases the name
@@ -67,6 +97,15 @@ class SSHAuthenticator(Authenticator):
         if not await maybe_future(self.check_allowed(username, None)):
             self.log.warning("Login refused for %s: not on the allowed list", username)
             return None
+
+        if username in self.local_users:
+            # TLJH's own first-use password check; never the SSH server.
+            result = await super().authenticate(handler, dict(data, username=username))
+            if result:
+                self.log.info("Local login accepted for %s", username)
+            else:
+                self.log.warning("Local login refused for %s", username)
+            return result
 
         try:
             conn = await asyncio.wait_for(

@@ -136,6 +136,16 @@ host at any time; users see them at once, with no restart.
 
 ## Logging in with SSH accounts
 
+One copy of this repository can run three kinds of site, chosen in `.env`
+(`.env.example` explains each, and how to switch):
+
+| Site | `TLJH_SSH_AUTH_HOST` | `TLJH_LOCAL_USERS` | Who checks passwords |
+| --- | --- | --- | --- |
+| Local | empty | empty | The hub, for everyone (TLJH's own login) |
+| SSH | set | empty | The SSH server, for everyone |
+| Mixed | set | names | The hub for the listed users, the SSH server for everyone else |
+
+
 Users can log in with the user name and password of their account on another
 Linux server that runs SSH. The hub opens an SSH connection to that server
 with what they typed, and lets them in if the server accepts it. No command
@@ -223,6 +233,36 @@ fail and the hub log says the key does not match. Update
 `TLJH_SSH_AUTH_HOST_KEY`, or delete `data/opt-tljh/state/ssh-auth-known-hosts`
 to fetch the new key, then run `docker compose up -d --force-recreate`.
 
+### Local-only users on an SSH site
+
+`TLJH_LOCAL_USERS` lists users who log in with a password kept by the hub,
+as on a local site, while everyone else uses the SSH server. Typical uses: a
+break-glass admin who can still log in when the SSH server is down, and
+guests who have no SSH account.
+
+```bash
+TLJH_SSH_AUTH_HOST=ssh.example.org
+TLJH_LOCAL_USERS=breakglass:a-long-first-password, guest1
+TLJH_ADMIN=ladmin, breakglass
+```
+
+- Each name is checked one way only. A local user's password never goes to
+  the SSH server, and an SSH user can never log in with a hub password, even
+  when the same name exists on both.
+- Listed users may log in without being on the allowed list.
+- `name:password` gives a first password, set only while the user has
+  none: after they change it, restarts and rebuilds leave it alone. Without
+  one, the first person to log in with that name chooses the password, so
+  either give one or log in as that user straight away. The first password
+  sits in `.env` in plain text; have the user change it.
+- Local users change their password at `/hub/auth/change-password`. SSH
+  users who try get told to change it on the SSH server.
+- Put a break-glass admin's password in `TLJH_LOCAL_USERS`, not in
+  `TLJH_ADMIN` (`name:password` there resets it at every rebuild).
+- To reset a local user's forgotten password, delete the user under
+  **Admin** (their files stay), add them back, and they set a new one at
+  their next login.
+
 ### Login problems
 
 Failed logins are in the hub log, with the reason: wrong password, not on the
@@ -233,9 +273,10 @@ not answer fails the login after 15 seconds; other users are not held up.
 docker compose exec tljh journalctl -u jupyterhub | grep -i login
 ```
 
-To go back to TLJH's own login, empty `TLJH_SSH_AUTH_HOST` and run
-`docker compose up -d`. Users who set a TLJH password before keep it. Users
-who never did set one at their next login, as on a new hub.
+To go back to a local site, empty `TLJH_SSH_AUTH_HOST` and run
+`docker compose up -d`. Local users keep their hub passwords. Former SSH
+users set a hub password at their next login (the first person to log in
+with that name sets it, so tell them to log in soon).
 
 ## Day-to-day use
 

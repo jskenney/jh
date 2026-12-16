@@ -36,6 +36,9 @@ services:
       # The server's host key ("ssh-rsa AAAA..."). Empty: fetched and
       # pinned at the first start.
       TLJH_SSH_AUTH_HOST_KEY: ${TLJH_SSH_AUTH_HOST_KEY:-}
+      # With TLJH_SSH_AUTH_HOST set: users who log in with a hub password
+      # instead, "name" or "name:first-password", separated by commas.
+      TLJH_LOCAL_USERS: ${TLJH_LOCAL_USERS:-}
       # HTTPS on port 443, for a proxy on another machine: "self-signed"
       # (made at first start), "custom" (your cert.pem and key.pem in ./tls)
       # or empty for plain HTTP on port 80.
