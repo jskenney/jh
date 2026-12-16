@@ -18,6 +18,7 @@
 #   Runs at every boot, after the install. pip installs the requirements.txt
 #   baked into the image into the users' environment, but only when it differs
 #   from the one last installed there, so a plain restart costs nothing.
+#   Also puts /share/lib on the users' Python path, so modules there import.
 #
 # tljh-docker-setup auth
 #   Runs at every boot, after the install. With TLJH_SSH_AUTH_HOST set, makes
@@ -104,7 +105,19 @@ install_tljh() {
     echo "tljh-docker: TLJH is installed and running"
 }
 
+share_python_path() {
+    # A .pth file in the users' environment: Python adds each folder it lists
+    # to sys.path at startup, so "import demotest" finds /share/lib/demotest.py
+    # in every kernel, terminal and script. Rewritten at every boot, as the
+    # environment's site-packages folder moves with its Python version.
+    local user_python=/opt/tljh/user/bin/python site
+    [ -x "$user_python" ] || return 0
+    site=$("$user_python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+    printf '/share/lib\n' > "$site/tljh-docker-share.pth"
+}
+
 install_packages() {
+    share_python_path
     if ! grep -qvE '^[[:space:]]*(#|$)' "$requirements" 2>/dev/null; then
         echo "tljh-docker: requirements.txt lists no packages"
         return

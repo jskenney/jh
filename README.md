@@ -188,6 +188,15 @@ host at any time; users see them at once, with no restart.
 - New users get the `share` link when their account is created. Existing
   users get it at the next container start. A user who has their own file
   or folder named `share` keeps it, and has no link.
+- `share/lib` is on every user's Python path: put `demotest.py` (or a
+  package folder `mypkg/` with an `__init__.py`) there, and `import
+  demotest` works in any notebook, and with `python` in a JupyterLab
+  terminal. New files can be imported at once. After you change a module,
+  users restart their kernel (or run `importlib.reload(demotest)`) to see
+  the change. A module in `share/lib` hides an installed package of the
+  same name, so avoid names like `pandas.py`. This is done by a file
+  `tljh-docker-share.pth` in the users' environment, rewritten at every
+  start.
 - Git ignores the contents of `share/`, so they stay on the host and out of
   this repository. Back them up with the `data/` folder.
 
