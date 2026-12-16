@@ -25,7 +25,19 @@
 #   installs asyncssh into the hub, pins the server's host key, and writes a
 #   jupyterhub_config.d file. With it unset, removes that file again. Restarts
 #   the hub only when the file changed.
+#
+# tljh-docker-setup tls
+#   Runs at every boot, after the install. With TLJH_TLS set, turns on TLJH's
+#   HTTPS (Traefik on port 443) with the certificate in /etc/tljh-docker/tls,
+#   which is the host's ./tls folder: one it makes itself (self-signed) or
+#   one you put there (custom). With TLJH_TLS unset, turns HTTPS off again if
+#   this step turned it on. Restarts the proxy only when something changed.
 set -euo pipefail
+
+# tljh-config checks the hub over https://127.0.0.1 once HTTPS is on: never
+# send that through an outbound proxy set with https_proxy.
+export no_proxy="${no_proxy:+$no_proxy,}127.0.0.1,localhost,::1"
+export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost,::1"
 
 marker=/etc/tljh-docker/installed
 requirements=/etc/tljh-docker/requirements.txt
@@ -199,10 +211,108 @@ CONF
     ssh-keygen -lf "$known" | sed 's/^/tljh-docker:   /'
 }
 
+tls_san() {
+    # "a.example.org, 10.0.0.5" -> "DNS:a.example.org,IP:10.0.0.5"
+    local out="" n
+    for n in ${1//,/ }; do
+        if [[ "$n" =~ ^[0-9.]+$ || "$n" == *:* ]]; then
+            out+="${out:+,}IP:$n"
+        else
+            out+="${out:+,}DNS:$n"
+        fi
+    done
+    printf '%s' "$out"
+}
+
+configure_tls() {
+    local dir=/etc/tljh-docker/tls
+    local cert=$dir/cert.pem key=$dir/key.pem made_here=$dir/self-signed-names
+    # What this step last applied: the mode and a checksum of cert and key.
+    local applied=/opt/tljh/state/tljh-docker-tls
+    local mode=${TLJH_TLS:-}
+
+    case "$mode" in
+        "")
+            if [ -e "$applied" ]; then
+                tljh-config set https.enabled false >/dev/null
+                tljh-config reload proxy >/dev/null
+                tljh-config reload hub >/dev/null
+                rm -f "$applied"
+                echo "tljh-docker: HTTPS turned off, plain HTTP on port 80 again"
+            fi
+            return
+            ;;
+        self-signed)
+            local names=${TLJH_TLS_NAMES:-tljh}
+            if ! [[ "$names" =~ ^[A-Za-z0-9.:,\ _-]+$ ]]; then
+                echo "tljh-docker: TLJH_TLS_NAMES may hold only host names and IP addresses: $names" >&2
+                exit 1
+            fi
+            if [ -e "$cert" ] && [ ! -e "$made_here" ]; then
+                echo "tljh-docker: $cert is not one this setup made; remove it, or use TLJH_TLS=custom" >&2
+                exit 1
+            fi
+            if [ ! -e "$cert" ] || [ ! -e "$key" ] || [ "$(cat "$made_here")" != "$names" ]; then
+                local first=${names%%,*}
+                first=${first// /}
+                # RSA 3072 with SHA-256: accepted in FIPS mode. Ten years, as
+                # nginx trusts exactly this certificate rather than a CA.
+                (umask 077 && openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes \
+                    -keyout "$key" -out "$cert" -subj "/CN=$first" \
+                    -addext "subjectAltName=$(tls_san "$names")" 2>/dev/null)
+                printf '%s' "$names" > "$made_here"
+                echo "tljh-docker: made a self-signed certificate for: $names"
+            fi
+            ;;
+        custom)
+            if [ ! -s "$cert" ] || [ ! -s "$key" ]; then
+                echo "tljh-docker: TLJH_TLS=custom needs cert.pem and key.pem in the tls folder" >&2
+                exit 1
+            fi
+            rm -f "$made_here"
+            ;;
+        *)
+            echo "tljh-docker: TLJH_TLS must be empty, self-signed or custom, not: $mode" >&2
+            exit 1
+            ;;
+    esac
+
+    if ! openssl x509 -noout -in "$cert" 2>/dev/null; then
+        echo "tljh-docker: $cert is not a PEM certificate" >&2
+        exit 1
+    fi
+    if [ "$(openssl x509 -noout -pubkey -in "$cert" | sha256sum)" != \
+         "$(openssl pkey -pubout -in "$key" 2>/dev/null | sha256sum)" ]; then
+        echo "tljh-docker: key.pem does not belong to cert.pem" >&2
+        exit 1
+    fi
+    chmod 644 "$cert"
+    chmod 600 "$key"
+
+    local state
+    state="$mode $(cat "$cert" "$key" | sha256sum | cut -d' ' -f1)"
+    if [ "$(cat "$applied" 2>/dev/null)" != "$state" ]; then
+        tljh-config set https.enabled true >/dev/null
+        tljh-config set https.tls.cert "$cert" >/dev/null
+        tljh-config set https.tls.key "$key" >/dev/null
+        tljh-config reload proxy >/dev/null
+        # The hub must restart too, to route through the https entry point.
+        # Users' servers keep running.
+        tljh-config reload hub >/dev/null
+        echo "$state" > "$applied"
+        echo "tljh-docker: HTTPS on port 443 with $mode certificate; port 80 now only redirects"
+    fi
+
+    echo "tljh-docker: TLS certificate (nginx's proxy_ssl_trusted_certificate is tls/cert.pem):"
+    openssl x509 -noout -subject -ext subjectAltName -enddate -fingerprint -sha256 -in "$cert" \
+        | grep -v '^X509v3' | sed 's/^ *//; s/^/tljh-docker:   /'
+}
+
 case "${1:-}" in
     users) restore_users ;;
     install) install_tljh ;;
     packages) install_packages ;;
     auth) configure_auth ;;
-    *) echo "usage: $0 users|install|packages|auth" >&2; exit 2 ;;
+    tls) configure_tls ;;
+    *) echo "usage: $0 users|install|packages|auth|tls" >&2; exit 2 ;;
 esac

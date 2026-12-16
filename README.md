@@ -22,6 +22,7 @@ Nothing in TLJH is changed, and the TLJH documentation applies as written.
 | `tljh-docker-packages.service` | At every boot, after the install: pip installs `requirements.txt` if it changed |
 | `tljh-docker-auth.service` | At every boot: sets up SSH logins if `TLJH_SSH_AUTH_HOST` is set |
 | `ssh_authenticator.py` | The SSH login check, for `TLJH_SSH_AUTH_HOST` |
+| `tljh-docker-tls.service` | At every boot: sets up HTTPS if `TLJH_TLS` is set |
 | `requirements.txt` | Python packages for every user (pandas, numpy, scikit-learn, ...) |
 | `share/` | Files for all users, mounted read-only at `/share` |
 | `.env.example` | Settings to copy into `.env` |
@@ -76,6 +77,9 @@ control panel, as described in the TLJH docs.
 | `TLJH_SSH_AUTH_HOST` | empty | SSH server whose accounts users log in with (see below). Empty: TLJH's own login |
 | `TLJH_SSH_AUTH_PORT` | `22` | Port of that SSH server |
 | `TLJH_SSH_AUTH_HOST_KEY` | empty | That server's host key. Empty: fetched at first start and pinned |
+| `TLJH_TLS` | empty | HTTPS on port 443 for a proxy on another machine: `self-signed` or `custom` (see below). Empty: plain HTTP |
+| `TLJH_TLS_NAMES` | `tljh` | Names and IP addresses for the self-signed certificate, comma-separated |
+| `TLJH_TLS_DIR` | `./tls` | Host folder for `cert.pem` and `key.pem` |
 | `TLJH_EXTRA_ARGS` | empty | More installer flags, such as `--plugin <pip spec>` or `--user-requirements-txt-url <url>` |
 
 `http_proxy`, `https_proxy` and `no_proxy` set on the service are passed to
@@ -268,10 +272,95 @@ terminal in JupyterLab (`sudo -E pip install ...` /
 host. These go into `/opt/tljh/user`, which is kept on the host. Add them to
 `requirements.txt` too, to keep a record of them.
 
-### HTTPS
+### HTTPS behind a proxy on another machine (`TLJH_TLS`)
 
-Point a DNS name at the host. Keep host ports 80 and 443 mapped to the
-container. Then:
+When nginx (or another reverse proxy) on a different machine serves the
+site, the hop from it to this container crosses the network, with users'
+passwords in it. `TLJH_TLS` makes that hop HTTPS: TLJH's Traefik serves port
+443 with a certificate from the `tls/` folder, and port 80 only redirects to
+it. nginx checks that certificate, so no other machine can pose as the hub.
+
+**Self-signed** (simplest: nginx trusts exactly this one certificate). In
+`.env`, list the names and IP addresses nginx uses to reach this machine:
+
+```bash
+TLJH_TLS=self-signed
+TLJH_TLS_NAMES=jupyter-backend.example.org, 10.0.0.5
+```
+
+Then run `docker compose up -d --build`. At the first start, the container
+makes `tls/cert.pem` and `tls/key.pem` (RSA 3072 with SHA-256, valid ten
+years, accepted in FIPS mode) and logs the certificate's names and SHA-256
+fingerprint. Copy `tls/cert.pem` to the nginx machine; it is not secret.
+`tls/key.pem` is, and stays here. Changing `TLJH_TLS_NAMES` makes a new
+certificate at the next start, which nginx must then be given.
+
+**Custom** (a certificate from your own CA). Put the certificate, followed
+by any intermediate CA certificates, in `tls/cert.pem`, and its key in
+`tls/key.pem`, then set `TLJH_TLS=custom` and run `docker compose up -d`.
+nginx then trusts your CA rather than one certificate. To renew, replace the
+two files and run `docker compose restart`.
+
+**nginx**, on the other machine. `proxy_ssl_name` must be one of the
+certificate's names, and `/etc/nginx/tljh-cert.pem` is `tls/cert.pem`
+(self-signed) or your CA's certificate (custom):
+
+```nginx
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+
+server {
+    listen 443 ssl;
+    server_name hub.example.org;
+    # ... your public certificate, as now ...
+
+    location / {
+        proxy_pass https://jupyter-backend.example.org:443;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/nginx/tljh-cert.pem;
+        proxy_ssl_name jupyter-backend.example.org;
+        proxy_ssl_server_name on;
+        proxy_ssl_protocols TLSv1.2 TLSv1.3;
+        proxy_ssl_session_reuse on;
+
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;
+        client_max_body_size 0;
+    }
+}
+```
+
+Use `Host $http_host`, not `$host`: `$host` drops a non-standard port, and
+JupyterLab then refuses its WebSocket connections as cross-site, so
+notebooks never connect to their kernels. The site must be HTTPS towards
+browsers too, since the hub then marks its login cookie secure.
+
+With `proxy_ssl_verify on`, nginx answers 502 rather than connect if the
+certificate does not check out; its error log says why (`self-signed
+certificate`, `does not match "name"`).
+
+Then:
+
+- Allow port 443 on this machine only from the nginx machine, in your
+  firewall. Remember that ports Docker publishes bypass `ufw`.
+- Port 80 still answers, but only with redirects to HTTPS, so no password
+  can be sent over it. To publish only 443, delete the port 80 line under
+  `ports:` in `compose.yaml`.
+- To turn HTTPS off, empty `TLJH_TLS` and run `docker compose up -d`.
+
+Logins over SSH (`TLJH_SSH_AUTH_HOST`) are encrypted by SSH itself, so the
+whole path from browser to password check is encrypted.
+
+### HTTPS straight to browsers (Let's Encrypt)
+
+Without a proxy in front, TLJH can get a public certificate itself. Point a
+DNS name at the host, keep host ports 80 and 443 mapped to the container,
+leave `TLJH_TLS` empty, and run:
 
 ```bash
 docker compose exec tljh tljh-config set https.enabled true
@@ -288,9 +377,6 @@ docker compose exec tljh tljh-config add-item https.letsencrypt.domains hub.exam
 ```bash
 docker compose exec tljh tljh-config reload proxy
 ```
-
-If another reverse proxy already handles TLS in front of this container,
-leave HTTPS off and forward plain HTTP to the container's port 80.
 
 ## What is kept
 

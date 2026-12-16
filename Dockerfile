@@ -50,10 +50,12 @@ RUN curl -fsSL "$TLJH_BOOTSTRAP_URL" -o /usr/local/share/tljh-bootstrap.py
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY tljh-docker-setup.sh /usr/local/sbin/tljh-docker-setup
 COPY tljh-docker-users.service tljh-docker-install.service \
-     tljh-docker-packages.service tljh-docker-auth.service /etc/systemd/system/
+     tljh-docker-packages.service tljh-docker-auth.service \
+     tljh-docker-tls.service /etc/systemd/system/
 RUN chmod 755 /usr/local/bin/docker-entrypoint.sh /usr/local/sbin/tljh-docker-setup \
  && systemctl enable tljh-docker-users.service tljh-docker-install.service \
-        tljh-docker-packages.service tljh-docker-auth.service
+        tljh-docker-packages.service tljh-docker-auth.service \
+        tljh-docker-tls.service
 
 # Optional login against an SSH server's accounts (TLJH_SSH_AUTH_HOST).
 COPY ssh_authenticator.py /usr/local/lib/tljh-docker/ssh_authenticator.py

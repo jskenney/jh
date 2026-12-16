@@ -36,6 +36,12 @@ services:
       # The server's host key ("ssh-rsa AAAA..."). Empty: fetched and
       # pinned at the first start.
       TLJH_SSH_AUTH_HOST_KEY: ${TLJH_SSH_AUTH_HOST_KEY:-}
+      # HTTPS on port 443, for a proxy on another machine: "self-signed"
+      # (made at first start), "custom" (your cert.pem and key.pem in ./tls)
+      # or empty for plain HTTP on port 80.
+      TLJH_TLS: ${TLJH_TLS:-}
+      # Names and IP addresses for the self-signed certificate, by commas.
+      TLJH_TLS_NAMES: ${TLJH_TLS_NAMES:-tljh}
     # All state lives in two folders on the host, under TLJH_DATA_DIR
     # (default ./data next to this file). Docker creates them if missing.
     volumes:
@@ -55,6 +61,12 @@ services:
         source: ${TLJH_SHARE_DIR:-./share}
         target: /share
         read_only: true
+        bind:
+          create_host_path: true
+      # TLS certificate and key for TLJH_TLS: TLJH_TLS_DIR (default ./tls).
+      - type: bind
+        source: ${TLJH_TLS_DIR:-./tls}
+        target: /etc/tljh-docker/tls
         bind:
           create_host_path: true
     restart: unless-stopped
