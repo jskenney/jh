@@ -131,6 +131,7 @@ made the first time they start a server, not when they are added.
 | `TLJH_HTTPS_PORT` | `443` | Host port for HTTPS |
 | `TLJH_DATA_DIR` | `./data` | Host folder that holds all state (see below) |
 | `TLJH_SHARE_DIR` | `./share` | Host folder of files for all users, mounted read-only at `/share` |
+| `TLJH_CONFIG_DIR` | `./config` | Host folder of settings files such as `local-users.txt`, mounted read-only |
 | `TLJH_SSH_AUTH_HOST` | empty | SSH server whose accounts users log in with (see below). Empty: TLJH's own login |
 | `TLJH_SSH_AUTH_PORT` | `22` | Port of that SSH server |
 | `TLJH_SSH_AUTH_HOST_KEY` | empty | That server's host key. Empty: fetched at first start and pinned |
@@ -209,7 +210,7 @@ One copy of this repository can run three kinds of site, chosen in `.env`
 | --- | --- | --- | --- |
 | Local | empty | empty | The hub, for everyone (TLJH's own login) |
 | SSH | set | empty | The SSH server, for everyone |
-| Mixed | set | names | The hub for the listed users, the SSH server for everyone else |
+| Mixed | set | names, or `config/local-users.txt` | The hub for the listed users, the SSH server for everyone else |
 
 
 Users can log in with the user name and password of their account on another
@@ -301,16 +302,43 @@ to fetch the new key, then run `docker compose up -d --force-recreate`.
 
 ### Local-only users on an SSH site
 
-`TLJH_LOCAL_USERS` lists users who log in with a password kept by the hub,
-as on a local site, while everyone else uses the SSH server. Typical uses: a
-break-glass admin who can still log in when the SSH server is down, and
-guests who have no SSH account.
+Local users log in with a password kept by the hub, as on a local site,
+while everyone else uses the SSH server. Typical uses: a break-glass admin
+who can still log in when the SSH server is down, and guests who have no SSH
+account. List them in `config/local-users.txt`, one per line:
 
 ```bash
-TLJH_SSH_AUTH_HOST=ssh.example.org
-TLJH_LOCAL_USERS=breakglass:a-long-first-password, guest1
-TLJH_ADMIN=ladmin, breakglass
+cp config/local-users.txt.example config/local-users.txt
 ```
+
+```bash
+chmod 600 config/local-users.txt
+```
+
+```text
+# name, or name:first password (may hold spaces, commas and colons)
+breakglass:a long first password
+guest1
+```
+
+Make a local user an admin in `.env` as usual
+(`TLJH_ADMIN=ladmin, breakglass`), then apply the file:
+
+```bash
+docker compose restart
+```
+
+Run `docker compose restart` after every change to the file: it is read at
+each start, and `docker compose up -d` alone does not notice a changed file.
+A user removed from it becomes an SSH user again. A bad line (an invalid
+name, or a first password under 7 characters) stops the login setup with
+an error in `docker compose logs`, and the hub keeps its previous login
+settings until the file is fixed. The container warns at start if the file
+can be read by other users on the host.
+
+The file sits in `config/` (or `TLJH_CONFIG_DIR`), which is mounted
+read-only into the container and ignored by git. `TLJH_LOCAL_USERS` in
+`.env` still works too, comma-separated, and the two lists are combined.
 
 - Each name is checked one way only. A local user's password never goes to
   the SSH server, and an SSH user can never log in with a hub password, even
@@ -323,7 +351,7 @@ TLJH_ADMIN=ladmin, breakglass
   sits in `.env` in plain text; have the user change it.
 - Local users change their password at `/hub/auth/change-password`. SSH
   users who try get told to change it on the SSH server.
-- Put a break-glass admin's password in `TLJH_LOCAL_USERS`, not in
+- Put a break-glass admin's password in `local-users.txt`, not in
   `TLJH_ADMIN` (`name:password` there resets it at every rebuild).
 - To reset a local user's forgotten password, delete the user under
   **Admin** (their files stay), add them back, and they set a new one at

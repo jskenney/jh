@@ -66,6 +66,14 @@ services:
         read_only: true
         bind:
           create_host_path: true
+      # Settings files read at start, such as local-users.txt: TLJH_CONFIG_DIR
+      # (default ./config), read-only.
+      - type: bind
+        source: ${TLJH_CONFIG_DIR:-./config}
+        target: /etc/tljh-docker/config
+        read_only: true
+        bind:
+          create_host_path: true
       # TLS certificate and key for TLJH_TLS: TLJH_TLS_DIR (default ./tls).
       - type: bind
         source: ${TLJH_TLS_DIR:-./tls}

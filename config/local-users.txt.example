@@ -1,0 +1,26 @@
+# Local users for SSH sites (TLJH_SSH_AUTH_HOST set in .env): these log in
+# with a password kept by the hub, never checked against the SSH server.
+# Everyone else logs in with their SSH account. Ignored on local sites.
+#
+# Copy to config/local-users.txt, keep it private, and restart:
+#   cp config/local-users.txt.example config/local-users.txt
+#   chmod 600 config/local-users.txt
+#   docker compose restart
+# Run "docker compose restart" again after every change to this file.
+#
+# One user per line: "name" or "name:first password". Blank lines and lines
+# starting with # are skipped. The password is everything after the first
+# colon, so it may hold spaces, commas and colons; at least 7 characters.
+#
+# The first password is set only while the user has none: once they change
+# it (at /hub/auth/change-password), it is never put back, so you may delete
+# it from this file afterwards. A user with no first password here sets one
+# at their first login: the first person to log in with that name does, so
+# give one, or log in as them straight away.
+#
+# Listed users may log in without being on the hub's allowed list. To make
+# one an admin, also add them to TLJH_ADMIN in .env.
+#
+# breakglass:a long first password, with spaces
+# guest1:another-first-password
+# guest2

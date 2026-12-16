@@ -25,8 +25,9 @@
 #   the hub check passwords against that SSH server (ssh_authenticator.py):
 #   installs asyncssh into the hub, pins the server's host key, and writes a
 #   jupyterhub_config.d file. With it unset, removes that file again. Restarts
-#   the hub only when the file changed. TLJH_LOCAL_USERS names users who log in
-#   with a hub password instead; "name:password" sets a first password for a
+#   the hub only when the file changed. Local users, who log in with a hub
+#   password instead, come from config/local-users.txt (one per line) and
+#   TLJH_LOCAL_USERS (by commas); "name:password" sets a first password for a
 #   local user who has none yet.
 #
 # tljh-docker-setup tls
@@ -137,6 +138,25 @@ install_packages() {
     echo "tljh-docker: requirements.txt installed"
 }
 
+local_users_file=/etc/tljh-docker/config/local-users.txt
+
+# Prints the local user entries, "name" or "name:password", one per line:
+# those in TLJH_LOCAL_USERS (separated by commas), then the lines of
+# config/local-users.txt, where passwords may hold commas and spaces.
+local_user_entries() {
+    local entry
+    local -a entries
+    IFS=, read -r -a entries <<< "${TLJH_LOCAL_USERS:-}"
+    for entry in "${entries[@]}"; do
+        printf '%s\n' "$entry"
+    done
+    if [ -f "$local_users_file" ]; then
+        # Without a final newline, read would drop the last line.
+        cat "$local_users_file"
+        echo
+    fi
+}
+
 configure_auth() {
     local conf=/opt/tljh/config/jupyterhub_config.d/50-tljh-docker-ssh-auth.py
     local known=/opt/tljh/state/ssh-auth-known-hosts
@@ -145,9 +165,9 @@ configure_auth() {
     local port=${TLJH_SSH_AUTH_PORT:-22}
 
     if [ -z "$host" ]; then
-        if [ -n "${TLJH_LOCAL_USERS:-}" ]; then
-            echo "tljh-docker: TLJH_LOCAL_USERS has no effect without TLJH_SSH_AUTH_HOST:" \
-                 "every user logs in with a hub password already"
+        if local_user_entries | grep -qvE '^[[:space:]]*(#|$)'; then
+            echo "tljh-docker: local users (local-users.txt, TLJH_LOCAL_USERS) have no effect" \
+                 "without TLJH_SSH_AUTH_HOST: every user logs in with a hub password already"
         fi
         if [ -e "$conf" ]; then
             rm -f "$conf"
@@ -172,29 +192,35 @@ configure_auth() {
         exit 1
     fi
 
-    # TLJH_LOCAL_USERS: "name" or "name:password", separated by commas.
+    if [ -f "$local_users_file" ] && [ -n "$(find "$local_users_file" -perm /044)" ]; then
+        echo "tljh-docker: warning: local-users.txt can be read by other users on the host;" \
+             "run: chmod 600 config/local-users.txt"
+    fi
+
+    # Local users: "name" or "name:password", from local_user_entries.
     local entry name password local_names="" initial=""
-    local -a entries
-    IFS=, read -r -a entries <<< "${TLJH_LOCAL_USERS:-}"
-    for entry in "${entries[@]}"; do
-        entry=$(printf '%s' "$entry" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    while IFS= read -r entry; do
+        entry=$(printf '%s' "$entry" | sed 's/\r$//; s/^[[:space:]]*//; s/[[:space:]]*$//')
         [ -n "$entry" ] || continue
+        [[ "$entry" == \#* ]] && continue
         name=${entry%%:*}
+        name=$(printf '%s' "$name" | sed 's/[[:space:]]*$//')
         name=${name,,}
         if ! [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
-            echo "tljh-docker: TLJH_LOCAL_USERS: not a valid user name: $name" >&2
+            echo "tljh-docker: local users: not a valid user name: $name" >&2
             exit 1
         fi
         local_names+="${local_names:+, }\"$name\""
         if [[ "$entry" == *:* ]]; then
             password=${entry#*:}
+            password=$(printf '%s' "$password" | sed 's/^[[:space:]]*//')
             if [ "${#password}" -lt 7 ]; then
-                echo "tljh-docker: TLJH_LOCAL_USERS: the password for $name needs 7 or more characters" >&2
+                echo "tljh-docker: local users: the password for $name needs 7 or more characters" >&2
                 exit 1
             fi
             initial+="$name:$password"$'\n'
         fi
-    done
+    done < <(local_user_entries)
 
     if ! "$hub_python" -c 'import asyncssh' 2>/dev/null; then
         echo "tljh-docker: installing asyncssh into the hub environment"

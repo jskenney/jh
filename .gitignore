@@ -3,3 +3,4 @@ data/
 share/*
 !share/.gitkeep
 tls/
+config/local-users.txt
