@@ -70,7 +70,7 @@ Who needs adding depends on the kind of site (see
 
 - **Admins**: no. They come from `TLJH_ADMIN` in `.env`.
 - **Local-only users on a mixed site**: no. They come from
-  `TLJH_LOCAL_USERS` in `.env`.
+  `config/local-users.txt` (or `TLJH_LOCAL_USERS` in `.env`).
 - **Everyone else**: yes, on every kind of site. On SSH and mixed sites,
   having an SSH account is not enough, and the hub user name must match the
   SSH account name. On local sites, users set their own password at their
@@ -206,11 +206,11 @@ host at any time; users see them at once, with no restart.
 One copy of this repository can run three kinds of site, chosen in `.env`
 (`.env.example` explains each, and how to switch):
 
-| Site | `TLJH_SSH_AUTH_HOST` | `TLJH_LOCAL_USERS` | Who checks passwords |
+| Site | `TLJH_SSH_AUTH_HOST` | Local users | Who checks passwords |
 | --- | --- | --- | --- |
 | Local | empty | empty | The hub, for everyone (TLJH's own login) |
 | SSH | set | empty | The SSH server, for everyone |
-| Mixed | set | names, or `config/local-users.txt` | The hub for the listed users, the SSH server for everyone else |
+| Mixed | set | in `config/local-users.txt` | The hub for the listed users, the SSH server for everyone else |
 
 
 Users can log in with the user name and password of their account on another
